@@ -27,6 +27,41 @@ docs/troubleshooting.md             Notes for common WSL, CUDA, Conda, and PyTor
 examples/test_64/                   Minimal PNG, JAI, and reconstructed PNG example
 ```
 
+## Architecture and data flow
+
+This repository provides **helper scripts**, not the JPEG AI codec implementation. The installer prepares the Linux environment inside WSL2 and obtains the official reference software from its separate upstream repository. Both tests below run upstream encoder/decoder modules.
+
+```mermaid
+flowchart TD
+    WIN["Windows NVIDIA driver + WSL2<br/>Debian / Ubuntu"] --> INSTALL["install_jpeg_ai_wsl.sh"]
+    INSTALL --> ENV["Miniconda environment<br/>jpeg_ai_vm"]
+    INSTALL --> UPSTREAM["Official JPEG AI reference software<br/>external GitLab checkout"]
+
+    ENV --> SMOKE["scripts/smoke_test.sh"]
+    UPSTREAM -.-> SMOKE
+    SMOKE --> SYN["Synthetic 64x64 PNG"]
+    SYN --> ENC["Reference encoder"]
+    ENC --> TESTJAI["test_64.jai"]
+    TESTJAI --> DEC["Reference decoder"]
+    DEC --> TESTPNG["Reconstructed test PNG"]
+
+    ENV --> WRAP["scripts/jpg2jai_35.sh"]
+    UPSTREAM -.-> WRAP
+    INPUT["Source JPEG or other supported image"] --> RASTER["Decode pixels to RGB PNG"]
+    RASTER --> WRAP
+    WRAP --> TRY["Encode with descending BPP candidates"]
+    TRY --> FIT{"JAI size <= 35%<br/>of original input bytes?"}
+    FIT -->|"No; candidates remain"| TRY
+    FIT -->|"No; none remain"| FAIL["Exit 2: no fitting candidate"]
+    FIT -->|"Yes"| RESULT["Selected .jai"]
+    RESULT --> RECON["Reference decoder: reconstructed PNG"]
+    RECON --> JPG["High-quality reconstructed JPEG"]
+```
+
+The conversion path is **raster-based**: it decodes the source image to RGB PNG before JPEG AI encoding; it does not directly transcode an existing JPEG bitstream. The **35% budget applies only to the `.jai` codestream**, not to the reconstructed PNG or JPEG. When no tested BPP setting fits, the wrapper exits without a selected compliant result. The smoke test checks encoder/decoder execution, **not** perceptual quality or a compression-performance guarantee.
+
+Implementation: [installer](install_jpeg_ai_wsl.sh), [smoke test](scripts/smoke_test.sh), [35% wrapper](scripts/jpg2jai_35.sh). See [troubleshooting](docs/troubleshooting.md) for CUDA/WSL/Conda compatibility and recovery notes.
+
 ## Expected environment
 
 This workflow was prepared for:
