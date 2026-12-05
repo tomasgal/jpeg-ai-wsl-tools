@@ -1,0 +1,179 @@
+diff --git a/scripts/test_mans_cache.py b/scripts/test_mans_cache.py
+new file mode 100644
+index 0000000..f2181ad
+--- /dev/null
++++ b/scripts/test_mans_cache.py
+@@ -0,0 +1,139 @@
++"""Standalone regression reproducer for mANS NPZ cache."""
++
++import argparse
++import ast
++import os
++import runpy
++import tempfile
++from pathlib import Path
++import numpy as np
++
++root = Path(__file__).resolve().parents[1]
++base = root / "src/codec/entropy_coding/lib_wrappers/mans"
++source = base / "ec_lib_mans.py"
++
++tree = ast.parse(source.read_text(encoding="utf-8-sig"))
++cls = next(n for n in tree.body
++           if isinstance(n, ast.ClassDef)
++           and n.name == "ECLibMans")
++
++methods = {n.name: n for n in cls.body
++           if isinstance(n, ast.FunctionDef)}
++
++pdf = next(
++    ast.literal_eval(n.value)
++    for n in methods["__init__"].body
++    if isinstance(n, ast.Assign)
++    and any(isinstance(t, ast.Name) and t.id == "pdf_r"
++            for t in n.targets)
++)
++
++scope = runpy.run_path(str(base / "utils.py"))
++scope.update(np=np, os=os)
++
++names = ["init_quant_params", "store_cache", "load_cache"]
++
++exec(
++    compile(
++        ast.Module(body=[methods[n] for n in names],
++                   type_ignores=[]),
++        str(source), "exec"
++    ), scope
++)
++
++class Cache:
++    store_cache = scope["store_cache"]
++    load_cache = scope["load_cache"]
++
++    def __init__(self, path, params, values):
++        self.cache_file = str(path)
++        self.quant_params = list(params)
++        self.quant_values = list(values)
++        self.pdf_r = pdf
++        self.generations = 0
++
++    def init_quant_params(self):
++        self.generations += 1
++        scope["init_quant_params"](self)
++
++fields = {
++    "encode_transition_file": "encode_transitions",
++    "decode_transition_file": "decode_transitions",
++    "bound_file": "bounds",
++    "state_map_file": "state_maps"
++}
++
++def same(a, b):
++    assert a.dtype == b.dtype and a.shape == b.shape
++    assert a.tobytes() == b.tobytes()
++
++parser = argparse.ArgumentParser()
++parser.add_argument("--reference-cache", type=Path)
++args = parser.parse_args()
++
++with tempfile.TemporaryDirectory() as tmp:
++    folder = Path(tmp)
++    path = folder / "cache-v2.npz"
++    legacy = folder / "cache.pt"
++    legacy.write_bytes(b"legacy cache sentinel")
++
++    params, values = [0.11, 54.82, 32], [-128, 128]
++
++    expected = Cache(path, params, values)
++    expected.init_quant_params()
++
++    generated = Cache(path, params, values)
++    generated.load_cache()
++    assert generated.generations == 1 and path.is_file()
++    print("PASS: missing cache generated")
++
++    loaded = Cache(path, params, values)
++    loaded.load_cache()
++    assert loaded.generations == 0
++
++    with np.load(path, allow_pickle=False) as archive:
++        assert set(archive.files) == set(fields) | {
++            "quant_params", "quant_values"
++        }
++        assert archive["quant_params"].tolist() == params
++        assert archive["quant_values"].tolist() == values
++
++        for key, attr in fields.items():
++            same(getattr(expected, attr), archive[key])
++            same(getattr(expected, attr), getattr(loaded, attr))
++            print("PASS:", key, archive[key].dtype,
++                  archive[key].shape)
++
++    assert isinstance(loaded.quant_params, list)
++    assert isinstance(loaded.quant_values, list)
++    print("PASS: cache hit without regeneration; metadata preserved")
++
++    changed = Cache(path, [0, 54, 32], values)
++    changed.load_cache()
++    assert changed.generations == 1
++
++    repeat = Cache(path, [0, 54, 32], values)
++    repeat.load_cache()
++    assert repeat.generations == 0
++
++    for attr in fields.values():
++        same(getattr(changed, attr), getattr(repeat, attr))
++
++    assert legacy.read_bytes() == b"legacy cache sentinel"
++    print("PASS: parameter mismatch rebuild; legacy cache untouched")
++
++if args.reference_cache:
++    with np.load(args.reference_cache, allow_pickle=False) as archive:
++        reference = Cache(
++            args.reference_cache,
++            archive["quant_params"].tolist(),
++            archive["quant_values"].tolist()
++        )
++        reference.init_quant_params()
++
++        for key, attr in fields.items():
++            same(getattr(reference, attr), archive[key])
++
++    print("PASS: reference cache equals regenerated tables")
++
++print("CACHE REGRESSION PASS")
+diff --git a/src/codec/entropy_coding/lib_wrappers/mans/ec_lib_mans.py b/src/codec/entropy_coding/lib_wrappers/mans/ec_lib_mans.py
+index e7efe42..1e01372 100644
+--- a/src/codec/entropy_coding/lib_wrappers/mans/ec_lib_mans.py
++++ b/src/codec/entropy_coding/lib_wrappers/mans/ec_lib_mans.py
+@@ -108,7 +108,7 @@ class ECLibMans(ECLibBaseWithThread):
+                              kwargs.get('quant_count', 32)]
+         self.quant_values = [kwargs.get('quant_min_val', -128),
+                              kwargs.get('quant_max_val', 128)]
+-        self.cache_file = os.path.join(os.path.dirname(__file__), 'cache.pt')
++        self.cache_file = os.path.join(os.path.dirname(__file__), 'cache-v2.npz')
+         if kwargs.get('rebuild_ae_cache', False) and os.path.exists(self.cache_file):
+             os.remove(self.cache_file)
+         self.load_cache()
+@@ -142,14 +142,17 @@ class ECLibMans(ECLibBaseWithThread):
+         cache_data['state_map_file'] = self.state_maps
+         cache_data['quant_params'] = self.quant_params
+         cache_data['quant_values'] = self.quant_values
+-        torch.save(cache_data, self.cache_file)
++        np.savez(self.cache_file, **cache_data)
+             
+     def load_cache(self):
+-        """Load quantized parameters from a file 'cache.pt'
++        """Load quantized parameters from an NPZ cache file
+         """
+         init_quant_params_data = False
+         if os.path.exists(self.cache_file):
+-            cache_data = torch.load(self.cache_file)
++            with np.load(self.cache_file, allow_pickle=False) as archive:
++                cache_data = {k: archive[k] for k in archive.files}
++            cache_data['quant_params'] = cache_data['quant_params'].tolist()
++            cache_data['quant_values'] = cache_data['quant_values'].tolist()
+             if cache_data['quant_params'] == self.quant_params and cache_data['quant_values'] == self.quant_values:
+                 self.encode_transitions = cache_data['encode_transition_file']
+                 self.decode_transitions = cache_data['decode_transition_file']
