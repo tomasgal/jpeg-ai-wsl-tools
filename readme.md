@@ -40,7 +40,65 @@ examples/test_64/                   Minimal PNG, JAI, and reconstructed PNG exam
 
 ## Architecture and data flow
 
-This repository provides **helper scripts**, not the JPEG AI codec implementation. The installer prepares the Linux environment inside WSL2 and obtains the official reference software from its separate upstream repository. Both tests below run upstream encoder/decoder modules.
+This repository contains tooling, patch files and research documentation. The codec implementation and model weights remain in a separate checkout of the official JPEG AI reference software on GitLab. Two execution paths are currently documented: the original WSL2/NVIDIA workflow and an experimentally validated native Windows port.
+
+### Repository and runtime architecture
+
+```mermaid
+flowchart TD
+    UP["Official JPEG AI reference software<br/>GitLab + Git LFS"]
+    subgraph TOOLS["This repository: tooling and research"]
+        direction TB
+        INSTALL["Legacy WSL installer"]
+        SCRIPTS["WSL smoke test and 35% wrapper"]
+        PATCH["Five independent upstream patches<br/>CDF · LLP64 · HIP · MSVC · NPZ"]
+        DOC["Runtime recipe and research documentation"]
+    end
+    subgraph LEGACY["Original WSL2 path"]
+        direction TB
+        LINUX["Debian / Ubuntu + NVIDIA CUDA"]
+        ENV["Legacy Conda environment<br/>Python 3.7 / PyTorch 1.10.2"]
+        WSLREF["External upstream checkout"]
+        LINUX --> ENV
+        ENV --> WSLREF
+    end
+    subgraph NATIVE["Experimental native Windows x64 path"]
+        direction TB
+        REF["External upstream checkout<br/>main 4ca3648 + five patches"]
+        PY["Isolated Python 3.12 environment<br/>PyTorch 2.9.1 + ROCm 7.2.1"]
+        BUILD["MSVC + pybind11 build"]
+        ENTROPY["Native entropy modules<br/>ec_direct / mANS"]
+        CACHE["Generated NPZ entropy cache"]
+        CODEC["Reference encoder / decoder"]
+        CPU["CPU mode"]
+        HIP["AMD HIP/ROCm mode<br/>GPU-requested execution"]
+        REF --> BUILD --> ENTROPY --> CODEC
+        REF --> CODEC
+        PY --> CODEC
+        CACHE <--> CODEC
+        CPU --> CODEC
+        HIP --> CODEC
+    end
+    UP --> WSLREF
+    UP --> REF
+    INSTALL --> ENV
+    SCRIPTS --> WSLREF
+    PATCH --> REF
+    DOC -.-> PY
+    WSLREF --> WOUT["WSL test / wrapper outputs"]
+    CODEC --> NOUT["JAI bitstream / reconstructed image"]
+    PATCH -.-> TESTS["Standalone regression reproducers"]
+    NOUT --> VALID["Integration validation<br/>SHA-256 · PSNR · SSIM"]
+    TESTS --> VALID
+```
+
+The native Windows path is a **research port**, not an automated installer or a separate codec implementation. The five patch files introduce the portable build helper, device-discovery logic, numerical fixes and generated cache format in the external checkout. CPU and GPU-requested encoding/decoding were validated on the original IS-based port; the combined patch series on the later upstream baseline reproduced the same bitstream for the 2.93-megapixel reference photograph. Operation-level GPU acceleration, a fresh runtime installation, physical CUDA regression testing on the modern runtime and general conformance remain open.
+
+See the [independent patches and regression results](patches/upstream/README.md), [native runtime recipe](patches/windows-rocm/README.md) and [research checkpoint](docs/research/native-windows-rocm-2026-12.md). The earlier IS-based aggregate patch and the newer five-patch series are alternative patch sets, not sequential installation steps.
+
+### Original WSL2 smoke test and raster conversion
+
+The existing WSL shell scripts retain their original workflow:
 
 ```mermaid
 flowchart TD
