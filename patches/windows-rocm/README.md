@@ -12,7 +12,7 @@ This is a research port, not an official JPEG AI distribution or a production in
 
 ## Licensing
 
-The upstream [main-branch license page](https://gitlab.com/wg1/jpeg-ai/jpeg-ai-reference-software/-/blob/main/LICENSE) identifies BSD 3-Clause. The [included notice](UPSTREAM-LICENSE.txt) is the ITU/ISO/IEC license text obtained from a public reference-software mirror. The exact pinned GitLab revision's LICENSE could not be retrieved remotely during publication. Verify it and any file-level notices in the checked-out revision before use or redistribution; the upstream terms and third-party rights prevail. This patch does not grant patent or other third-party rights.
+The [included notice](UPSTREAM-LICENSE.txt) reproduces the BSD 3-Clause license text obtained directly from the pinned IS revision with `git show IS:LICENSE` on 2026-12-05, including the ITU/ISO/IEC copyright for 2010–2026. Preserve any applicable file-level notices; upstream terms and third-party rights prevail. This patch does not grant patent or other third-party rights.
 
 ## Apply to a fresh checkout
 
