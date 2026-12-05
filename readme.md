@@ -27,12 +27,25 @@ See the [anonymized research checkpoint and methodology](docs/research/native-wi
 
 **Upstream review package:** [five independent patches, regression scripts and integration results](patches/upstream/README.md) are now available against upstream main at `4ca3648`. All five were locally validated and integrated; the relocatable build helper compiled both native extensions in a separate checkout with the existing isolated Python environment. The combined port reproduced the earlier 193333-byte JAI bitstream exactly (SHA-256 match) for the 2.93-megapixel test photograph. A [maintainer issue draft](patches/upstream/UPSTREAM-ISSUE.md) is prepared; no official upstream issue or merge request has been submitted. Clean runtime installation and broader hardware/conformance testing remain open.
 
+### Native Windows command-line interface
+
+The experimental [`jai` CLI (v0.1.0)](cli/README.md) provides encoding, decoding, batch conversion, bitrate/size-budget options, diagnostics and single-image roundtrip measurements on top of an existing patched native runtime. A successful local test was reported on Windows/ROCm. The portable installer and launcher have not yet been validated on a fresh machine.
+
+```powershell
+jai -e input.png -b 0.5
+jai -d input.jai --format jpg -q 95
+jai --help
+```
+
+See the [installation and command reference](cli/README.md).
+
 ## What this repository provides
 
 ```text
 install_jpeg_ai_wsl.sh              Install dependencies, Miniconda, and JPEG AI reference software
 scripts/smoke_test.sh               Create a tiny PNG and test encode/decode
 scripts/jpg2jai_35.sh               Convert a JPEG or other image to JAI with a 35 percent size budget
+cli/                              Native Windows CLI, launcher, installer and command reference
 docs/blog_section_installation.md   Blog-style explanation of the installation workflow
 docs/troubleshooting.md             Notes for common WSL, CUDA, Conda, and PyTorch issues
 examples/test_64/                   Minimal PNG, JAI, and reconstructed PNG example
@@ -53,6 +66,7 @@ flowchart TD
         SCRIPTS["WSL smoke test and 35% wrapper"]
         PATCH["Five independent upstream patches<br/>CDF · LLP64 · HIP · MSVC · NPZ"]
         DOC["Runtime recipe and research documentation"]
+        CLI["Native Windows jai CLI<br/>encode / decode / batch / diagnostics"]
     end
     subgraph LEGACY["Original WSL2 path"]
         direction TB
@@ -85,6 +99,7 @@ flowchart TD
     SCRIPTS --> WSLREF
     PATCH --> REF
     DOC -.-> PY
+    CLI --> CODEC
     WSLREF --> WOUT["WSL test / wrapper outputs"]
     CODEC --> NOUT["JAI bitstream / reconstructed image"]
     PATCH -.-> TESTS["Standalone regression reproducers"]
