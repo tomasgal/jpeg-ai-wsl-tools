@@ -1,6 +1,6 @@
 # JPEG AI WSL Tools
 
-Practical helper scripts for installing and testing the official JPEG AI reference software under Windows 11 + WSL2 + Debian or Ubuntu with an NVIDIA GPU.
+Experimental tools for installing, testing and studying the official JPEG AI reference software. The original workflow targets Windows 11 + WSL2 + Debian or Ubuntu with an NVIDIA GPU; native Windows and ROCm support is a separate research effort.
 
 This repository does **not** contain the JPEG AI reference software itself. The installer clones the official upstream repository from:
 
@@ -10,11 +10,20 @@ https://gitlab.com/wg1/jpeg-ai/jpeg-ai-reference-software.git
 
 The workflow is intentionally practical rather than elegant. The current JPEG AI ecosystem is still closer to a research and reference-software environment than to a consumer-ready codec package.
 
-## Project context and authorship
+## Project context and research status
 
-This repository was created by **Tomas Gal** as part of a practical exploration of JPEG AI, neural image compression, and GPU-enabled experimentation under WSL. Tomas Gal works in Slovakia in the academic environment of informatics, cognitive science, and AI ethics, with a broader interest in responsible artificial intelligence, digital technologies, and the social implications of computational systems.
+This is an experimental project exploring JPEG AI, neural image compression and hardware-assisted reference-software workflows. AI-assisted development has contributed to the scripts, documentation and diagnostic work. The project is not an official JPEG AI distribution or a production-ready archival codec.
 
-The repository was developed in collaboration with **ChatGPT, GPT-5.5 Thinking**, which assisted with structuring the workflow, drafting the documentation, preparing shell scripts, and translating an experimentally tested local setup into a reusable public repository. The technical procedures here should still be treated as practical research tooling, not as an official JPEG AI distribution.
+### December 2026: native Windows / ROCm research checkpoint
+
+A separate native Windows 11 port of the JPEG AI IS reference software was experimentally validated using Python 3.12, PyTorch 2.9.1, ROCm 7.2.1 and MSVC. The existing WSL tooling remains the documented installation path.
+
+- 57/57 isolated native entropy tests passed on Windows and Linux, including matching bitstreams.
+- CPU and GPU-requested modes produced identical JAI bitstreams for a small smoke-test image; cross-decoding differed by at most one 8-bit channel level in six samples.
+- A 2.93-megapixel reference photograph was successfully reconstructed. At approximately 0.53 bpp, JPEG AI scored 29.42 dB PSNR and 0.93525 SSIM, ahead of the five tested configurations of JPEG, WebP, AVIF and JPEG 2000 at similar file sizes.
+- These are preliminary single-image results. Full cross-platform conformance, GPU profiling, wider rate-distortion evaluation and a reproducible native installer remain open.
+
+See the [anonymized research checkpoint and methodology](docs/research/native-windows-rocm-2026-12.md). The native port's complete local patch is not yet included in this repository.
 
 ## What this repository provides
 
