@@ -28,7 +28,7 @@ pmfs_z_cumsum = np.cumsum(pmfs_z_tensor.cpu().numpy(), axis=1, dtype=np.int64)
 
 On the tested Windows/NumPy combination the implicit accumulator was int32, and multiplication by 255 overflowed. Both sides used the same invalid probability tables, so successful process exit and matching table hashes did not guarantee valid decoding. The uncorrected 256 x 256 reconstruction scored PSNR 5.9754 dB and SSIM 0.009198; after correction PSNR was 27.9525 dB and SSIM 0.886464. The issue was isolated through latent control-point hashes, native round-trip tests and traces of the actual entropy inputs.
 
-The complete tested local patch and build helpers have not yet been imported into this repository. These notes describe the validated changes, not a released native installer.
+The [sanitized portable patch and build instructions](../../patches/windows-rocm/README.md) are now published. All six codec-source changes and the MSVC compatibility header match the tested local checkpoint; the build helper has been relocated and its BOM removed. The relocated helper has not yet been tested in a fresh Windows checkout. These notes describe the validated experiment, not a released native installer.
 
 ## Functional validation
 
@@ -64,7 +64,7 @@ The timings are **observational only**: a separate AI workload was active on the
 
 The experiment establishes feasibility of a modern native Windows port and motivates further rate-distortion experiments. One photograph at one operating point does not establish general codec superiority, preservation suitability, or a recommendation to discard originals. PSNR and SSIM alone do not characterize perceptual quality or archival fidelity.
 
-1. Import the reviewed, sanitized local patch and portable build helpers; pin dependency sources; separate generated cache and bitrate-matching data from the source checkout. Add automated native regression tests.
+1. Validate the published portable patch in a clean Windows checkout; pin and verify dependency sources; separate generated cache and bitrate-matching data from the source checkout. Add automated native regression tests.
 2. Instrument actual GPU execution and memory usage; repeat on several resolutions and validate complete bitstreams across Windows/Linux and CPU/CUDA/HIP.
 3. Compare matched quality and matched rate across a diverse corpus, including previously compressed JPEG inputs. Sweep approximately 0.1–2.0 bpp; use PSNR, SSIM, MS-SSIM, perceptual metrics and visual inspection. Test stronger AVIF settings.
 4. Benchmark dedicated, resident-but-idle competing model, and concurrent inference conditions separately, with warm/cold repetitions and consistent timing scopes.
