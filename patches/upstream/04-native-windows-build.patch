@@ -1,0 +1,76 @@
+diff --git a/port/windows/build_native.py b/port/windows/build_native.py
+new file mode 100644
+index 0000000..36f98fb
+--- /dev/null
++++ b/port/windows/build_native.py
+@@ -0,0 +1,42 @@
++import os
++from pathlib import Path
++from setuptools import setup, Extension
++import pybind11
++
++root = Path(__file__).resolve().parents[2]
++os.chdir(root)
++
++base = "src/codec/entropy_coding/cpp_exts"
++
++flags = ["/O2", "/std:c++14", "/EHsc", "/openmp"]
++
++extensions = [
++    Extension(
++        "src.codec.entropy_coding.lib_wrappers.direct.ec_direct",
++        sources=[
++            f"{base}/direct/py_ec_lib_direct.cpp",
++            f"{base}/direct/ec_lib_direct.cpp",
++        ],
++        include_dirs=[pybind11.get_include()],
++        extra_compile_args=flags,
++        language="c++",
++    ),
++    Extension(
++        "src.codec.entropy_coding.lib_wrappers.mans.ans",
++        sources=[
++            f"{base}/mans/ans.cpp",
++            f"{base}/mans/compressor.cpp",
++            f"{base}/mans/decompressor.cpp",
++        ],
++        include_dirs=[pybind11.get_include()],
++        extra_compile_args=flags + [f"/FI{Path(__file__).resolve().with_name('msvc_compat.h')}"],
++        language="c++",
++    ),
++]
++
++setup(
++    name="jpeg-ai-native-extensions",
++    version="0.1.0",
++    packages=[],
++    ext_modules=extensions,
++)
+diff --git a/port/windows/msvc_compat.h b/port/windows/msvc_compat.h
+new file mode 100644
+index 0000000..1cf38b0
+--- /dev/null
++++ b/port/windows/msvc_compat.h
+@@ -0,0 +1,22 @@
++#pragma once
++
++#ifdef _MSC_VER
++
++#include <Python.h>
++#include <intrin.h>
++
++using ssize_t = Py_ssize_t;
++
++#ifndef __clang__
++static inline int jpegai_clzll(unsigned long long value)
++{
++    unsigned long index;
++    if (_BitScanReverse64(&index, value))
++        return 63 - static_cast<int>(index);
++    return 64;
++}
++
++#define __builtin_clzll jpegai_clzll
++#endif
++
++#endif
