@@ -1,0 +1,192 @@
+diff --git a/port/windows/build_native.py b/port/windows/build_native.py
+new file mode 100644
+index 0000000..36f98fb
+--- /dev/null
++++ b/port/windows/build_native.py
+@@ -0,0 +1,42 @@
++import os
++from pathlib import Path
++from setuptools import setup, Extension
++import pybind11
++
++root = Path(__file__).resolve().parents[2]
++os.chdir(root)
++
++base = "src/codec/entropy_coding/cpp_exts"
++
++flags = ["/O2", "/std:c++14", "/EHsc", "/openmp"]
++
++extensions = [
++    Extension(
++        "src.codec.entropy_coding.lib_wrappers.direct.ec_direct",
++        sources=[
++            f"{base}/direct/py_ec_lib_direct.cpp",
++            f"{base}/direct/ec_lib_direct.cpp",
++        ],
++        include_dirs=[pybind11.get_include()],
++        extra_compile_args=flags,
++        language="c++",
++    ),
++    Extension(
++        "src.codec.entropy_coding.lib_wrappers.mans.ans",
++        sources=[
++            f"{base}/mans/ans.cpp",
++            f"{base}/mans/compressor.cpp",
++            f"{base}/mans/decompressor.cpp",
++        ],
++        include_dirs=[pybind11.get_include()],
++        extra_compile_args=flags + [f"/FI{Path(__file__).resolve().with_name('msvc_compat.h')}"],
++        language="c++",
++    ),
++]
++
++setup(
++    name="jpeg-ai-native-extensions",
++    version="0.1.0",
++    packages=[],
++    ext_modules=extensions,
++)
+diff --git a/port/windows/msvc_compat.h b/port/windows/msvc_compat.h
+new file mode 100644
+index 0000000..1cf38b0
+--- /dev/null
++++ b/port/windows/msvc_compat.h
+@@ -0,0 +1,22 @@
++#pragma once
++
++#ifdef _MSC_VER
++
++#include <Python.h>
++#include <intrin.h>
++
++using ssize_t = Py_ssize_t;
++
++#ifndef __clang__
++static inline int jpegai_clzll(unsigned long long value)
++{
++    unsigned long index;
++    if (_BitScanReverse64(&index, value))
++        return 63 - static_cast<int>(index);
++    return 64;
++}
++
++#define __builtin_clzll jpegai_clzll
++#endif
++
++#endif
+diff --git a/src/codec/coders/coder.py b/src/codec/coders/coder.py
+index 34cb37e..1ebd6c0 100644
+--- a/src/codec/coders/coder.py
++++ b/src/codec/coders/coder.py
+@@ -279,7 +279,10 @@ class CodecCoder:
+     @classmethod
+     def setup_device_param(cls, kwargs, params):
+         have_gpu = torch.cuda.is_available()
+-        if have_gpu:
++        if have_gpu and (
++            not torch.version.hip
++            or 'CUDA_VISIBLE_DEVICES' in os.environ
++        ):
+             dev_list = os.environ.get('CUDA_VISIBLE_DEVICES', list())
+             if len(dev_list) == 0:
+                 have_gpu = False
+diff --git a/src/codec/common/utils.py b/src/codec/common/utils.py
+index a63e719..3a8bef4 100644
+--- a/src/codec/common/utils.py
++++ b/src/codec/common/utils.py
+@@ -157,6 +157,23 @@ def config_gpu_list(kwargs: dict):
+             num = len(gpu_strs.split(','))
+         gpu_list = reverse_range(num)
+ 
++    elif torch.version.hip:
++        # ROCm devices use PyTorch logical GPU indices.
++        gpu_list = list(range(torch.cuda.device_count()))
++
++        if kwargs.get('gpu_max') is not None:
++            gpu_list = gpu_list[:kwargs['gpu_max']]
++
++        if kwargs.get('gpu_ids') is not None:
++            requested = [
++                int(x.strip())
++                for x in kwargs['gpu_ids'].split(',')
++            ]
++            if any(x not in range(torch.cuda.device_count())
++                   for x in requested):
++                raise ValueError("Invalid ROCm GPU index")
++            gpu_list = requested
++
+     else:
+         # Get list with available GPUs
+         gpu_ids = GPUtil.getAvailable(limit=float('inf'))
+diff --git a/src/codec/entropy_coding/cpp_exts/mans/compressor.cpp b/src/codec/entropy_coding/cpp_exts/mans/compressor.cpp
+index cd7f712..20a45ab 100644
+--- a/src/codec/entropy_coding/cpp_exts/mans/compressor.cpp
++++ b/src/codec/entropy_coding/cpp_exts/mans/compressor.cpp
+@@ -335,7 +335,7 @@ void ANSEncoder::encodeYOutbound(BitStreamEncode &stream, const uint8_t *sigmaId
+         if (valueCoded >= 8) {
+             stream.bitPos += 17;
+         } else{
+-            stream.head |= 1LU << (stream.bitPos + 3);
++            stream.head |= 1ULL << (stream.bitPos + 3);
+             stream.bitPos += 4;
+         }
+         stream.flush();
+diff --git a/src/codec/entropy_coding/cpp_exts/mans/decompressor.cpp b/src/codec/entropy_coding/cpp_exts/mans/decompressor.cpp
+index 714c757..8b752e7 100644
+--- a/src/codec/entropy_coding/cpp_exts/mans/decompressor.cpp
++++ b/src/codec/entropy_coding/cpp_exts/mans/decompressor.cpp
+@@ -58,7 +58,7 @@ void BitStreamDecode::initBackward(const uint8_t *ptr) {
+     ptrEnd = ptr - 8;
+     head = *(uint64_t*) ptrEnd;
+     bitPos = 63 ^ __builtin_clzll(head);
+-    head ^= 1LU << bitPos;
++    head ^= 1ULL << bitPos;
+ }
+ 
+ void BitStreamDecode::initWithState(const uint8_t *ptr) {
+diff --git a/src/codec/entropy_coding/lib_wrappers/mans/custom_prob_wrapper.py b/src/codec/entropy_coding/lib_wrappers/mans/custom_prob_wrapper.py
+index e378111..e586fee 100644
+--- a/src/codec/entropy_coding/lib_wrappers/mans/custom_prob_wrapper.py
++++ b/src/codec/entropy_coding/lib_wrappers/mans/custom_prob_wrapper.py
+@@ -93,7 +93,7 @@ class CustomProbWrapper(BaseProbWrapper):
+     # ##################################################################################################################
+     @staticmethod
+     def normalize_z(pmfs_z_tensor):
+-        pmfs_z_cumsum = np.cumsum(pmfs_z_tensor.cpu().numpy(), axis=1)
++        pmfs_z_cumsum = np.cumsum(pmfs_z_tensor.cpu().numpy(), axis=1, dtype=np.int64)
+         pmfs_z_norm = ((pmfs_z_cumsum * 255 + (pmfs_z_cumsum[:, -1:] >> 1)) // pmfs_z_cumsum[:, -1:]).astype(np.uint8)
+         return pmfs_z_norm
+  
+diff --git a/src/codec/entropy_coding/lib_wrappers/mans/ec_lib_mans.py b/src/codec/entropy_coding/lib_wrappers/mans/ec_lib_mans.py
+index e7efe42..4156d87 100644
+--- a/src/codec/entropy_coding/lib_wrappers/mans/ec_lib_mans.py
++++ b/src/codec/entropy_coding/lib_wrappers/mans/ec_lib_mans.py
+@@ -108,7 +108,7 @@ class ECLibMans(ECLibBaseWithThread):
+                              kwargs.get('quant_count', 32)]
+         self.quant_values = [kwargs.get('quant_min_val', -128),
+                              kwargs.get('quant_max_val', 128)]
+-        self.cache_file = os.path.join(os.path.dirname(__file__), 'cache.pt')
++        self.cache_file = os.path.join(os.path.dirname(__file__), 'cache-v2.npz')
+         if kwargs.get('rebuild_ae_cache', False) and os.path.exists(self.cache_file):
+             os.remove(self.cache_file)
+         self.load_cache()
+@@ -142,14 +142,17 @@ class ECLibMans(ECLibBaseWithThread):
+         cache_data['state_map_file'] = self.state_maps
+         cache_data['quant_params'] = self.quant_params
+         cache_data['quant_values'] = self.quant_values
+-        torch.save(cache_data, self.cache_file)
++        np.savez(self.cache_file, **cache_data)
+             
+     def load_cache(self):
+         """Load quantized parameters from a file 'cache.pt'
+         """
+         init_quant_params_data = False
+         if os.path.exists(self.cache_file):
+-            cache_data = torch.load(self.cache_file)
++            with np.load(self.cache_file, allow_pickle=False) as archive:
++                cache_data = {k: archive[k] for k in archive.files}
++            cache_data['quant_params'] = cache_data['quant_params'].tolist()
++            cache_data['quant_values'] = cache_data['quant_values'].tolist()
+             if cache_data['quant_params'] == self.quant_params and cache_data['quant_values'] == self.quant_values:
+                 self.encode_transitions = cache_data['encode_transition_file']
+                 self.decode_transitions = cache_data['decode_transition_file']
