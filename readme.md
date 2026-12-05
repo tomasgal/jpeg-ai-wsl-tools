@@ -29,7 +29,7 @@ See the [anonymized research checkpoint and methodology](docs/research/native-wi
 
 ### Native Windows command-line interface
 
-The experimental [`jai` CLI (v0.1.0)](cli/README.md) provides encoding, decoding, batch conversion, bitrate/size-budget options, diagnostics and single-image roundtrip measurements on top of an existing patched native runtime. A successful local test was reported on Windows/ROCm. The portable installer and launcher have not yet been validated on a fresh machine.
+The experimental [`jai` CLI (v0.1.1)](cli/README.md) provides encoding, decoding, batch conversion, bitrate/size-budget options, diagnostics and single-image roundtrip measurements on top of an existing patched native runtime. Successful local testing was reported on Windows/ROCm. Version 0.1.1 fixes output ACL inheritance for SMB access; see the CLI documentation for details. The portable installer and launcher have not yet been validated on a fresh machine.
 
 ```powershell
 jai -e input.png -b 0.5
