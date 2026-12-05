@@ -1,0 +1,148 @@
+diff --git a/scripts/test_mans_shift_width.py b/scripts/test_mans_shift_width.py
+new file mode 100644
+index 0000000..5b7ff5d
+--- /dev/null
++++ b/scripts/test_mans_shift_width.py
+@@ -0,0 +1,116 @@
++"""Regression reproducer for mANS shift width on LLP64."""
++
++import argparse
++import re
++import subprocess
++import tempfile
++from pathlib import Path
++
++parser = argparse.ArgumentParser()
++parser.add_argument("--ref")
++args = parser.parse_args()
++
++root = Path(__file__).resolve().parents[1]
++base = "src/codec/entropy_coding/cpp_exts/mans/"
++
++def read_source(name):
++    path = base + name
++    if args.ref:
++        return subprocess.check_output(
++            ["git", "-C", str(root), "show",
++             args.ref + ":" + path]
++        ).decode("utf-8-sig")
++    return (root / path).read_text(encoding="utf-8-sig")
++
++def extract(name, pattern):
++    matches = re.findall(
++        pattern, read_source(name), re.MULTILINE
++    )
++    if len(matches) != 1:
++        raise RuntimeError("Unexpected source: " + name)
++    return matches[0]
++
++enc = extract(
++    "compressor.cpp",
++    r"^\s*stream\.head \|= (1\w* << \(stream\.bitPos \+ 3\));"
++)
++
++dec = extract(
++    "decompressor.cpp",
++    r"^\s*head \^= (1\w* << bitPos);"
++)
++
++source = r"""
++#include <cstdint>
++#include <limits>
++#include <iostream>
++
++struct Stream {
++    std::uint64_t head;
++    unsigned int bitPos;
++};
++
++int main() {
++    Stream stream{};
++    unsigned int bitPos = 0;
++    std::uint64_t head = 0;
++
++    static_assert(
++        std::numeric_limits<decltype(ENC_EXPR)>::digits >= 64,
++        "Encoder shift operand is narrower than 64 bits"
++    );
++
++    static_assert(
++        std::numeric_limits<decltype(DEC_EXPR)>::digits >= 64,
++        "Decoder shift operand is narrower than 64 bits"
++    );
++
++    for (unsigned int i = 3; i < 64; ++i) {
++        stream.head = 0;
++        stream.bitPos = i - 3;
++        stream.head |= ENC_EXPR;
++
++        if (stream.head != (std::uint64_t{1} << i))
++            return 1;
++    }
++
++    for (unsigned int i = 0; i < 64; ++i) {
++        bitPos = i;
++        head = std::uint64_t{1} << i;
++        head ^= DEC_EXPR;
++
++        if (head != 0)
++            return 2;
++    }
++
++    std::cout << "PASS: 125 bit-shift checks\n";
++    return 0;
++}
++"""
++
++source = source.replace("ENC_EXPR", enc)
++source = source.replace("DEC_EXPR", dec)
++
++print("Encoder:", enc, flush=True)
++print("Decoder:", dec, flush=True)
++
++with tempfile.TemporaryDirectory() as tmp:
++    folder = Path(tmp)
++    cpp = folder / "test.cpp"
++    cpp.write_text(source, encoding="ascii")
++
++    result = subprocess.run(
++        ["cl.exe", "/nologo", "/std:c++14",
++         "/EHsc", "test.cpp", "/Fe:test.exe"],
++        cwd=str(folder)
++    )
++
++    if result.returncode:
++        raise SystemExit(result.returncode)
++
++    result = subprocess.run(
++        [str(folder / "test.exe")],
++        cwd=str(folder)
++    )
++
++    raise SystemExit(result.returncode)
+diff --git a/src/codec/entropy_coding/cpp_exts/mans/compressor.cpp b/src/codec/entropy_coding/cpp_exts/mans/compressor.cpp
+index cd7f712..20a45ab 100644
+--- a/src/codec/entropy_coding/cpp_exts/mans/compressor.cpp
++++ b/src/codec/entropy_coding/cpp_exts/mans/compressor.cpp
+@@ -335,7 +335,7 @@ void ANSEncoder::encodeYOutbound(BitStreamEncode &stream, const uint8_t *sigmaId
+         if (valueCoded >= 8) {
+             stream.bitPos += 17;
+         } else{
+-            stream.head |= 1LU << (stream.bitPos + 3);
++            stream.head |= 1ULL << (stream.bitPos + 3);
+             stream.bitPos += 4;
+         }
+         stream.flush();
+diff --git a/src/codec/entropy_coding/cpp_exts/mans/decompressor.cpp b/src/codec/entropy_coding/cpp_exts/mans/decompressor.cpp
+index 714c757..8b752e7 100644
+--- a/src/codec/entropy_coding/cpp_exts/mans/decompressor.cpp
++++ b/src/codec/entropy_coding/cpp_exts/mans/decompressor.cpp
+@@ -58,7 +58,7 @@ void BitStreamDecode::initBackward(const uint8_t *ptr) {
+     ptrEnd = ptr - 8;
+     head = *(uint64_t*) ptrEnd;
+     bitPos = 63 ^ __builtin_clzll(head);
+-    head ^= 1LU << bitPos;
++    head ^= 1ULL << bitPos;
+ }
+ 
+ void BitStreamDecode::initWithState(const uint8_t *ptr) {
