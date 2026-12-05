@@ -10,7 +10,7 @@ from pathlib import Path
 from decimal import Decimal
 from PIL import Image, ImageOps
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT / "upstream-integration"
 LOGS = ROOT / "logs" / "cli"
@@ -170,10 +170,25 @@ def rgb_image(path):
 
 
 def publish(source, destination, force):
-    if force:
-        os.replace(source, destination)
-    else:
-        os.rename(source, destination)
+    import shutil
+
+    fd, name = tempfile.mkstemp(
+        prefix=".jai-publish-",
+        suffix=".tmp",
+        dir=destination.parent
+    )
+    os.close(fd)
+    staged = Path(name)
+
+    try:
+        shutil.copyfile(source, staged)
+
+        if force:
+            os.replace(staged, destination)
+        else:
+            os.rename(staged, destination)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def encode_image(source, destination, args, device, env):
