@@ -23,7 +23,9 @@ A separate native Windows 11 port of the JPEG AI IS reference software was exper
 - A 2.93-megapixel reference photograph was successfully reconstructed. At approximately 0.53 bpp, JPEG AI scored 29.42 dB PSNR and 0.93525 SSIM, ahead of the five tested configurations of JPEG, WebP, AVIF and JPEG 2000 at similar file sizes.
 - These are preliminary single-image results. Full cross-platform conformance, GPU profiling, wider rate-distortion evaluation and a reproducible native installer remain open.
 
-See the [anonymized research checkpoint and methodology](docs/research/native-windows-rocm-2026-12.md). The [portable native Windows / ROCm patch and build instructions](patches/windows-rocm/README.md) are now available. The codec-source changes match the tested local checkpoint; the relocated build helper still requires clean-checkout validation.
+See the [anonymized research checkpoint and methodology](docs/research/native-windows-rocm-2026-12.md) and [original IS-based portable patch and runtime recipe](patches/windows-rocm/README.md).
+
+**Upstream review package:** [five independent patches, regression scripts and integration results](patches/upstream/README.md) are now available against upstream main at `4ca3648`. All five were locally validated and integrated; the relocatable build helper compiled both native extensions in a separate checkout with the existing isolated Python environment. The combined port reproduced the earlier 193333-byte JAI bitstream exactly (SHA-256 match) for the 2.93-megapixel test photograph. A [maintainer issue draft](patches/upstream/UPSTREAM-ISSUE.md) is prepared; no official upstream issue or merge request has been submitted. Clean runtime installation and broader hardware/conformance testing remain open.
 
 ## What this repository provides
 
