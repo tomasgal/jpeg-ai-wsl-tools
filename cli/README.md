@@ -1,6 +1,6 @@
 # Native Windows JPEG AI CLI
 
-Experimental version **0.1.0**. The command-line wrapper was tested on a native Windows / AMD ROCm installation on 2026-12-05 (successful local test reported by the operator). The portable launcher and installer below are distribution adaptations; their installation on a fresh machine has not yet been validated.
+Experimental version **0.1.1**. The command-line wrapper was tested on a native Windows / AMD ROCm installation on 2026-12-05 (successful local test reported by the operator). The portable launcher and installer below are distribution adaptations; their installation on a fresh machine has not yet been validated.
 
 The CLI calls the external JPEG AI reference encoder and decoder. This repository does not redistribute the upstream codec, model weights, runtime, logs, or generated images.
 
@@ -93,7 +93,14 @@ Auto selects GPU when PyTorch reports availability; it is not an automatic retry
 
 ## Output safety and limitations
 
-Results are staged in a temporary directory on the destination volume and published after successful codec execution; the decoder additionally checks the PNG with Pillow. The encoder checks that a nonempty bitstream exists, not that every resulting bitstream has been independently decoded. Keep the original images. The wrapper does not automatically delete inputs. Existing destinations are protected by default; with --force, an existing destination outside the current input set can be replaced, including an original image if a matching output name is chosen. Prefer separate output directories.
+### v0.1.1 — Windows ACL inheritance (2026-12-06)
+
+Python temporary directories can have protected NTFS ACLs. Renaming a file directly from such a directory on the same volume may preserve its restrictive ACL, so a successful local encode/decode can produce a file inaccessible to an SMB client. Version 0.1.1 copies the completed bytes into a unique staging file created directly in the destination directory, then renames or replaces that file. This uses the destination directory's normal ACL inheritance without broadening access permissions. Both encode and decode use this common publication path; the existing no-overwrite default is retained. The local SMB visibility issue was resolved according to operator feedback; a comprehensive ACL/force/remote-share regression matrix has not yet been run.
+
+For files created by v0.1.0 with the affected ACL, an authorized administrator can inspect the ACL with `Get-Acl` and, **if the intended policy is to inherit permissions from the parent directory**, reset the ACL of each affected output using `icacls.exe <output-file> /reset`. Do not reset the entire directory or discard intentionally customized permissions.
+
+
+Results are generated in a temporary directory on the destination volume, copied to a staging file in the destination directory and published by rename after successful codec execution; the decoder additionally checks the PNG with Pillow. The encoder checks that a nonempty bitstream exists, not that every resulting bitstream has been independently decoded. Keep the original images. The wrapper does not automatically delete inputs. Existing destinations are protected by default; with --force, an existing destination outside the current input set can be replaced, including an original image if a matching output name is chosen. Prefer separate output directories.
 
 Batch mode is sequential, rejects colliding destination paths, and stops on an error; prior successful outputs remain. A Windows file lock prevents concurrent CLI instances in the same root from operating on the shared codec checkout. It does not coordinate manual reference-codec invocations or other wrappers. The CLI writes local codec logs under logs/cli; do not publish them without reviewing private path and metadata content. No logs, personal data or machine-specific paths are included here.
 
