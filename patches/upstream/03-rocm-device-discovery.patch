@@ -1,0 +1,194 @@
+diff --git a/scripts/test_rocm_discovery.py b/scripts/test_rocm_discovery.py
+new file mode 100644
+index 0000000..6abce0d
+--- /dev/null
++++ b/scripts/test_rocm_discovery.py
+@@ -0,0 +1,147 @@
++"""Regression tests for HIP/ROCm device discovery."""
++
++import ast
++import subprocess
++from pathlib import Path
++from types import SimpleNamespace as NS
++
++ROOT = Path(__file__).resolve().parents[1]
++
++def load_function(path, name, scope, ref=None):
++    if ref:
++        source = subprocess.check_output(
++            ["git", "-C", str(ROOT), "show", ref + ":" + path]
++        ).decode("utf-8-sig")
++    else:
++        source = (ROOT / path).read_text(encoding="utf-8-sig")
++
++    fn = next(
++        n for n in ast.walk(ast.parse(source))
++        if isinstance(n, ast.FunctionDef) and n.name == name
++    )
++    fn.decorator_list = []
++    exec(
++        compile(ast.Module(body=[fn], type_ignores=[]),
++                path, "exec"),
++        scope
++    )
++    return scope[name]
++
++def forbidden(*args, **kwargs):
++    raise AssertionError("Unexpected NVIDIA discovery call")
++
++def make_scope(hip, available, count, env):
++    return {
++        "torch": NS(
++            version=NS(hip=hip),
++            cuda=NS(
++                is_available=lambda: available,
++                device_count=lambda: count
++            )
++        ),
++        "os": NS(environ=dict(env)),
++        "GPUtil": NS(
++            getAvailable=forbidden if hip else lambda **kw: [0, 1],
++            getGPUs=forbidden if hip else lambda: [NS(id=0), NS(id=1)]
++        ),
++        "reverse_range": lambda n: list(range(-1, -n-1, -1)),
++        "set_param_recurrent": lambda p, k, v: p.update({k: v})
++    }
++
++utils = "src/codec/common/utils.py"
++coder = "src/codec/coders/coder.py"
++
++checks = 0
++
++def check(name, actual, expected):
++    global checks
++    assert actual == expected, (name, actual, expected)
++    checks += 1
++    print("PASS:", name)
++
++def devices(scope, kwargs, ref=None):
++    fn = load_function(utils, "config_gpu_list", scope, ref)
++    return fn(dict(kwargs))
++
++def setup(scope, kwargs, ref=None):
++    fn = load_function(coder, "setup_device_param", scope, ref)
++    params = {}
++    kw = dict(kwargs)
++    fn(None, kw, params)
++    return kw, params
++
++# HIP logical device discovery
++hip = make_scope("7.2", True, 2, {})
++
++check("HIP default", devices(hip, {}), [0, 1])
++check("HIP max", devices(hip, {"gpu_max": 1}), [0])
++check("HIP explicit ID", devices(hip, {"gpu_ids": "1"}), [1])
++check("HIP ordered IDs", devices(hip, {"gpu_ids": "1,0"}), [1, 0])
++
++for invalid in ["2", "-1", "abc"]:
++    try:
++        devices(hip, {"gpu_ids": invalid})
++    except ValueError:
++        check("HIP invalid ID " + invalid, True, True)
++    else:
++        raise AssertionError("Invalid HIP ID accepted")
++
++masked = make_scope("7.2", True, 1, {
++    "CUDA_VISIBLE_DEVICES": "3"
++})
++
++check("HIP masked logical index", devices(masked, {}), [0])
++
++for name, scope in [
++    ("HIP default", hip),
++    ("HIP masked", masked),
++    ("HIP empty environment mask", make_scope(
++        "7.2", True, 1, {"CUDA_VISIBLE_DEVICES": ""}
++    ))
++]:
++    check(name + " setup", setup(scope, {"device": "gpu"}),
++          ({"device": "gpu"}, {}))
++
++check("HIP explicit CPU", setup(hip, {"device": "cpu"}),
++      ({"device": "cpu"}, {"target_device": "cpu"}))
++
++# Existing CUDA and CPU behavior must remain unchanged.
++for name, scope, kwargs in [
++    ("CUDA default", make_scope(None, True, 2, {}), {}),
++    ("CUDA mask", make_scope(None, True, 2, {
++        "CUDA_VISIBLE_DEVICES": "1"
++    }), {}),
++    ("CUDA max", make_scope(None, True, 2, {}), {"gpu_max": 1}),
++    ("CUDA explicit ID", make_scope(None, True, 2, {}), {"gpu_ids": "1"}),
++    ("CUDA greedy", make_scope(None, True, 2, {}), {"gpu_greedy": True}),
++    ("CPU only", make_scope(None, True, 2, {}), {"only_cpu": True}),
++    ("GPU unavailable", make_scope(None, False, 0, {}), {}),
++]:
++    check(name + " compatibility",
++          devices(scope, kwargs),
++          devices(scope, kwargs, "origin/main"))
++
++    check(name + " setup compatibility",
++          setup(scope, kwargs),
++          setup(scope, kwargs, "origin/main"))
++
++# Actual ROCm device discovery, without model allocation.
++import torch
++import os
++
++if torch.version.hip and torch.cuda.is_available():
++    real = {
++        "torch": torch,
++        "os": os,
++        "GPUtil": NS(getAvailable=forbidden, getGPUs=forbidden)
++    }
++
++    check("Actual ROCm devices",
++          devices(real, {}),
++          list(range(torch.cuda.device_count())))
++
++    print("GPU:", torch.cuda.get_device_name(0))
++else:
++    print("SKIP: Actual ROCm GPU unavailable")
++
++print("TOTAL PASS:", checks)
+diff --git a/src/codec/coders/coder.py b/src/codec/coders/coder.py
+index 34cb37e..6442e95 100644
+--- a/src/codec/coders/coder.py
++++ b/src/codec/coders/coder.py
+@@ -279,7 +279,7 @@ class CodecCoder:
+     @classmethod
+     def setup_device_param(cls, kwargs, params):
+         have_gpu = torch.cuda.is_available()
+-        if have_gpu:
++        if have_gpu and not torch.version.hip:
+             dev_list = os.environ.get('CUDA_VISIBLE_DEVICES', list())
+             if len(dev_list) == 0:
+                 have_gpu = False
+diff --git a/src/codec/common/utils.py b/src/codec/common/utils.py
+index a63e719..3a8bef4 100644
+--- a/src/codec/common/utils.py
++++ b/src/codec/common/utils.py
+@@ -157,6 +157,23 @@ def config_gpu_list(kwargs: dict):
+             num = len(gpu_strs.split(','))
+         gpu_list = reverse_range(num)
+ 
++    elif torch.version.hip:
++        # ROCm devices use PyTorch logical GPU indices.
++        gpu_list = list(range(torch.cuda.device_count()))
++
++        if kwargs.get('gpu_max') is not None:
++            gpu_list = gpu_list[:kwargs['gpu_max']]
++
++        if kwargs.get('gpu_ids') is not None:
++            requested = [
++                int(x.strip())
++                for x in kwargs['gpu_ids'].split(',')
++            ]
++            if any(x not in range(torch.cuda.device_count())
++                   for x in requested):
++                raise ValueError("Invalid ROCm GPU index")
++            gpu_list = requested
++
+     else:
+         # Get list with available GPUs
+         gpu_ids = GPUtil.getAvailable(limit=float('inf'))
