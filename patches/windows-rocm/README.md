@@ -7,7 +7,8 @@ This is a research port, not an official JPEG AI distribution or a production in
 - Upstream [JPEG AI reference software](https://gitlab.com/wg1/jpeg-ai/jpeg-ai-reference-software), IS commit `62d466d33668c334b4445384f5e64cf8a1c2616e`.
 - Derived from the tested local checkpoint `f44f869` (8 files, 94 insertions, 7 deletions).
 - [Portable patch](jpeg-ai-is-windows-rocm.patch): all six codec-source changes and the MSVC compatibility header are unchanged from the local checkpoint. The build helper removes two absolute path dependencies by resolving the checkout root and header relative to its own location; its UTF-8 BOM is removed. Git-format mail metadata is omitted. No private paths, identity fields, test images, model weights, generated caches or binaries are distributed.
-- Patch syntax and Python build-helper syntax were checked; the relocated build helper has **not** yet been executed in a fresh Windows checkout. The measured results belong to the original local checkpoint, not a new clean-install validation.
+- Patch syntax and Python build-helper syntax were checked. The same relocated helper subsequently built and imported both native extensions in a separate upstream worktree using the existing isolated Python environment. Clean runtime installation has not yet been validated. The measured IS results belong to the original local checkpoint.
+- For the newer upstream main baseline, prefer the [five independent reviewed patches, regression reproducers and integration results](../upstream/README.md). That series includes a refinement of HIP device selection and a cache docstring correction. Do not apply both patch sets to the same checkout.
 - [Experimental results and limitations](../../docs/research/native-windows-rocm-2026-12.md).
 
 ## Licensing
